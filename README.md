@@ -45,7 +45,7 @@ omarchy kernel set linux-surface
 ## Install
 
 ```bash
-git clone <this repo> && cd omarchy-surface-pro
+git clone https://github.com/SynArch-NL/omarchy-surface-pro.git && cd omarchy-surface-pro
 ./install.sh --list              # see the steps
 ./install.sh                     # everything
 ./install.sh --skip bar-size     # everything except the bigger bar
