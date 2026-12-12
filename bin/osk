@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# On-screen keyboard control for the Surface (wvkbd).
+#
+#   osk daemon   start wvkbd hidden and follow the Type Cover:
+#                cover detached -> show, cover attached -> hide
+#   osk show | hide | toggle
+#   osk status   bar output (JSON) for the Omarchy bar button
+set -u
+
+BIN=wvkbd-mobintl
+STATE="${XDG_RUNTIME_DIR:-/tmp}/osk.state"
+COVER_NAME="Microsoft Surface Type Cover Keyboard"
+
+running() { pgrep -x "$BIN" >/dev/null; }
+
+start_kbd() {
+  running && return
+  # Heights are in logical pixels (screen is 1368x912 logical at scale 2).
+  "$HOME/.local/bin/$BIN" --hidden -H 360 -L 340 -l fullwide,special,emoji --landscape-layers fullwide,special,emoji >/dev/null 2>&1 &
+  disown
+  for _ in $(seq 20); do running && break; sleep 0.1; done
+  echo hidden >"$STATE"
+}
+
+show()   { start_kbd; pkill -USR2 -x "$BIN"; echo visible >"$STATE"; }
+hide()   { running || return 0; pkill -USR1 -x "$BIN"; echo hidden >"$STATE"; }
+toggle() { [ "$(cat "$STATE" 2>/dev/null)" = visible ] && running && hide || show; }
+
+cover_attached() { grep -qF "N: Name=\"$COVER_NAME\"" /proc/bus/input/devices; }
+
+apply_cover_state() {
+  local now
+  cover_attached && now=attached || now=detached
+  [ "$now" = "${last:-}" ] && return
+  last=$now
+  if [ "$now" = detached ]; then show; else hide; fi
+}
+
+daemon() {
+  exec 9>"${XDG_RUNTIME_DIR:-/tmp}/osk.lock"
+  flock -n 9 || exit 0   # only one daemon
+  start_kbd
+  last=""
+  apply_cover_state
+  watch_polkit &
+  # React to input devices appearing/disappearing (Type Cover attach/detach).
+  udevadm monitor --udev --subsystem-match=input | while read -r line; do
+    case "$line" in
+      *" add "*|*" remove "*) sleep 0.5; apply_cover_state ;;
+    esac
+  done
+}
+
+# Shell overlays you type in (password dialog, Super + Space launcher, search
+# panels, emoji, clipboard...) open after wvkbd on the same overlay layer, so
+# they cover the keyboard and swallow its touches. Re-show wvkbd when one
+# opens: a freshly shown surface lands on top. Restore the previous state when
+# the last of them closes.
+TYPING_LAYERS="omarchy-polkit omarchy-menu omarchy-keyboard-panel omarchy-emojis omarchy-clipboard omarchy-image-selector omarchy-reminders"
+watch_polkit() {
+  local sock="${XDG_RUNTIME_DIR}/hypr/${HYPRLAND_INSTANCE_SIGNATURE}/.socket2.sock"
+  local before=hidden open=0 ns
+  socat -U - "UNIX-CONNECT:$sock" 2>/dev/null | while read -r ev; do
+    case "$ev" in
+      openlayer\>\>*|closelayer\>\>*) ns=${ev#*>>} ;;
+      *) continue ;;
+    esac
+    case " $TYPING_LAYERS " in *" $ns "*) ;; *) continue ;; esac
+    case "$ev" in
+      openlayer*)
+        [ "$open" -eq 0 ] && before=$(cat "$STATE" 2>/dev/null || echo hidden)
+        open=$((open + 1))
+        cover_attached && continue
+        sleep 0.2; hide; sleep 0.1; show ;;
+      closelayer*)
+        [ "$open" -gt 0 ] && open=$((open - 1))
+        [ "$open" -eq 0 ] && [ "$before" != visible ] && hide ;;
+    esac
+  done
+}
+
+status() {
+  if [ "$(cat "$STATE" 2>/dev/null)" = visible ] && running; then
+    printf '{"text":"󰌌","tooltip":"Hide on-screen keyboard","class":"active"}\n'
+  else
+    printf '{"text":"󰌌","tooltip":"Show on-screen keyboard"}\n'
+  fi
+}
+
+case "${1:-toggle}" in
+  daemon) daemon ;;
+  show) show ;;
+  hide) hide ;;
+  toggle) toggle ;;
+  status) status ;;
+  *) echo "usage: osk {daemon|show|hide|toggle|status}" >&2; exit 1 ;;
+esac

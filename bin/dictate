@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Superwhisper dictation button for the Omarchy bar.
+#   dictate toggle   start recording, or stop it and transcribe
+#   dictate bar      JSON for the bar button
+set -u
+
+phase() { superwhisper status 2>/dev/null | jq -r '.phase // "unknown"'; }
+
+case "${1:-bar}" in
+  toggle) superwhisper record >/dev/null ;;
+  bar)
+    case "$(phase)" in
+      recording)
+        printf '{"text":"󰍬","tooltip":"Recording (click to stop)","class":"active"}\n' ;;
+      idle)
+        printf '{"text":"󰍬","tooltip":"Dictate (click to record)"}\n' ;;
+      unknown|"")
+        printf '{"text":"󰍭","tooltip":"Superwhisper is not running"}\n' ;;
+      *)
+        printf '{"text":"󰔟","tooltip":"Processing…"}\n' ;;
+    esac ;;
+  *) echo "usage: dictate {toggle|bar}" >&2; exit 1 ;;
+esac

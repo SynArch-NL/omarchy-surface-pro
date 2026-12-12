@@ -1,0 +1,14 @@
+
+# >>> omarchy-surface-pro: a bar sized for touch.
+# Icons 2x the default, bar height ~1.7x (defaults: 26, 28, 27, 16, 13, 12, 21).
+# icon-slot is kept tight so the right-hand icons still fit next to the clock
+# in portrait.
+[bar]
+size-horizontal = 44
+size-vertical = 46
+icon-slot = 36
+icon-canvas = 32
+icon-font = 26
+icon-size = 24
+status-slot = 36
+# <<< omarchy-surface-pro

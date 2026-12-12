@@ -1,0 +1,11 @@
+--- a/BarWidget.qml
++++ b/BarWidget.qml
+@@ -165,6 +165,8 @@
+     anchors.fill: parent
+     bar: root.bar
+     text: root.vertical ? "" : root.displayText
++    // Bar text 2x (omarchy-surface-pro)
++    fontSize: Style.font.body * 2
+     labelVisible: !root.vertical
+     hasVisualContent: root.vertical ? root.verticalLines.length > 0 : text !== ""
+     fixedHeight: root.vertical ? root.verticalLines.length * Style.bar.iconSlot : -1

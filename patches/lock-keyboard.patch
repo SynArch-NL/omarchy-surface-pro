@@ -1,0 +1,114 @@
+--- a/LockView.qml
++++ b/LockView.qml
+@@ -3,6 +3,8 @@
+ import qs.Commons
+ import qs.Commons as Commons
+ import qs.Ui
++import Quickshell
++import Quickshell.Io
+ 
+ Item {
+   id: root
+@@ -22,6 +24,9 @@
+   property string passwordText: ""
+   property bool syncingPasswordText: false
+   property bool viewReady: false
++  // Touch keyboard: starts visible when the osk daemon reports the Type Cover
++  // is detached (its keyboard was showing), toggled with the button below.
++  property bool touchKeyboardVisible: false
+ 
+   readonly property string placeholderText: Commons.I18n.t("lock.enterPassword")
+   readonly property int fieldWidth: 381
+@@ -56,6 +61,26 @@
+     passwordInput.forceActiveFocus()
+   }
+ 
++  function keyboardType(ch) {
++    if (!passwordInput.enabled) return
++    passwordInput.insert(passwordInput.cursorPosition, ch)
++    forcePasswordFocus()
++  }
++
++  function keyboardBackspace() {
++    if (!passwordInput.enabled) return
++    var pos = passwordInput.cursorPosition
++    if (pos > 0) passwordInput.remove(pos - 1, pos)
++    forcePasswordFocus()
++  }
++
++  function keyboardEnter() {
++    if (!passwordInput.enabled) return
++    var submitted = root.passwordText
++    root.passwordTextEdited("")
++    if (submitted.length > 0) root.submitPassword(submitted)
++  }
++
+   function clearPassword() {
+     passwordTextEdited("")
+   }
+@@ -292,5 +317,53 @@
+       font.italic: true
+       horizontalAlignment: Text.AlignHCenter
+     }
++
++    FileView {
++      id: oskState
++      path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/osk.state"
++      blockLoading: true
++      printErrors: false
++      Component.onCompleted: root.touchKeyboardVisible = oskState.text().trim() === "visible"
++    }
++
++    LockKeyboard {
++      id: touchKeyboard
++      visible: root.touchKeyboardVisible
++      width: Math.min(parent.width - 24, 1000)
++      height: Math.min(Math.round(parent.height * 0.38), 340)
++      anchors.horizontalCenter: parent.horizontalCenter
++      anchors.bottom: parent.bottom
++      anchors.bottomMargin: 12
++      onTyped: function(ch) { root.wakeRequested(); root.keyboardType(ch) }
++      onBackspace: { root.wakeRequested(); root.keyboardBackspace() }
++      onEnter: root.keyboardEnter()
++    }
++
++    Rectangle {
++      id: keyboardToggle
++      width: 64
++      height: 48
++      radius: Style.cornerRadius
++      anchors.horizontalCenter: parent.horizontalCenter
++      anchors.bottom: root.touchKeyboardVisible ? touchKeyboard.top : parent.bottom
++      anchors.bottomMargin: 12
++      color: toggleArea.pressed ? Commons.Color.lock.borderActive : Qt.rgba(0, 0, 0, 0.45)
++      Text {
++        anchors.centerIn: parent
++        text: "󰌌"
++        color: Commons.Color.lock.text
++        font.family: Style.font.family
++        font.pixelSize: 28
++      }
++      MouseArea {
++        id: toggleArea
++        anchors.fill: parent
++        onClicked: {
++          root.wakeRequested()
++          root.touchKeyboardVisible = !root.touchKeyboardVisible
++          root.forcePasswordFocus()
++        }
++      }
++    }
+   }
+ }
+--- a/Service.qml
++++ b/Service.qml
+@@ -65,6 +65,9 @@
+ 
+   readonly property bool locked: lockRequested || sessionLock.locked || sessionLock.secure
+   readonly property bool sessionLocked: locked || strandedLock
++  // Surface: hold the screen in normal landscape while locked; the lock
++  // screen's touch keyboard breaks when rotated. autorotate resumes after.
++  onLockedChanged: Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/autorotate", "screenlock", locked ? "on" : "off"])
+   function syncSessionLocked() {
+     if (typeof publishSessionLocked === "function") publishSessionLocked(currentlyLocked() || strandedLock)
+   }

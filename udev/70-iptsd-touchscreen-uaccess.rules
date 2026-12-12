@@ -1,0 +1,3 @@
+# Let the logged-in user read the Surface touchscreen (only this device),
+# so lisgd can recognize swipe gestures without the input group.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="IPTSD Virtual Touchscreen*", TAG+="uaccess", SYMLINK+="input/iptsd-touchscreen"

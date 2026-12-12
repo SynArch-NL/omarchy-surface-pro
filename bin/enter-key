@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Enter button for the Omarchy bar: press Enter in the active window.
+# A click on the bar can leave keyboard focus on the bar itself (Enter then
+# toggles the clock), so give focus back to the active window first.
+# wtype makes a fresh virtual keyboard each run; the leading -s pause lets
+# the compositor take its keymap before the key, else the key can get lost.
+set -u
+log="${XDG_RUNTIME_DIR:-/tmp}/enter-key.log"
+addr=$(hyprctl activewindow -j 2>/dev/null | jq -r '.address // empty')
+class=$(hyprctl activewindow -j 2>/dev/null | jq -r '.class // empty')
+if [ -n "$addr" ]; then
+  hyprctl eval "hl.dispatch(hl.dsp.focus({ window = \"address:$addr\" }))" >/dev/null
+  sleep 0.1
+fi
+wtype -s 60 -k Return
+echo "$(date +%T.%3N) addr=$addr class=$class wtype=$?" >>"$log"

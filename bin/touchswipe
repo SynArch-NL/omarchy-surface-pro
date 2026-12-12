@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Touchscreen swipe gestures (lisgd) for the Surface.
+#
+#   touchswipe daemon   run lisgd, restarting it when the screen rotates
+#                       (started from autostart.lua)
+#
+# Gestures:
+#   1 finger, from the top edge downward   open the Quake console
+#   1 finger, upward                       close the console (only if open)
+#
+# lisgd reads raw touchscreen coordinates, which stay in the panel's native
+# landscape frame when Hyprland rotates the display, so it is given the native
+# size and told the rotation with -o, and restarted whenever that changes.
+set -u
+
+MONITOR=${OSK_MONITOR:-eDP-1}
+SWIPE="$HOME/.local/bin/qconsole-swipe"
+
+# Native panel size in pixels (Hyprland reports the mode unrotated).
+native_size() {
+  hyprctl monitors -j 2>/dev/null | jq -r --arg n "$MONITOR" '.[] | select(.name == $n) | "\(.width) \(.height)"' | head -1
+}
+
+device() {
+  if [ -e /dev/input/iptsd-touchscreen ]; then
+    echo /dev/input/iptsd-touchscreen
+    return
+  fi
+  local ev
+  ev=$(awk '/^N: Name="IPTSD Virtual Touchscreen/{f=1} f && /^H: /{for(i=1;i<=NF;i++) if($i ~ /^event/) {print $i; exit}}' /proc/bus/input/devices)
+  [ -n "$ev" ] && echo "/dev/input/$ev"
+}
+
+transform() {
+  hyprctl monitors -j 2>/dev/null | jq -r --arg n "$MONITOR" '.[] | select(.name == $n) | .transform' | head -1
+}
+
+run_lisgd() {
+  # Hyprland's transform turns counterclockwise per step (1 = left side up),
+  # lisgd's -o clockwise (1 = raw right edge is the top), so the quarter turns
+  # swap: transform 1 -> -o 3, transform 3 -> -o 1.
+  local o=$(( (4 - $1) % 4 )) w h
+  read -r w h <<<"$(native_size)"
+  # UD = finger moves down, DU = finger moves up. R = fire on release.
+  exec lisgd -d "$(device)" -w "${w:-2736}" -h "${h:-1824}" -o "$o" -s 2 \
+    -g "1,UD,T,*,R,$SWIPE open" \
+    -g "1,DU,*,*,R,$SWIPE close"
+}
+
+daemon() {
+  exec 9>"${XDG_RUNTIME_DIR:-/tmp}/touchswipe.pid.lock"
+  flock -n 9 || exit 0
+  local cur t pid=""
+  trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; exit 0' TERM INT
+  while :; do
+    t=$(transform); t=${t:-0}
+    if [ -z "$pid" ] || [ "$t" != "$cur" ] || ! kill -0 "$pid" 2>/dev/null; then
+      [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
+      cur=$t
+      ( run_lisgd "$t" ) 9>&- &
+      pid=$!
+    fi
+    sleep 2
+  done
+}
+
+case "${1:-}" in
+  daemon) daemon ;;
+  *) echo "usage: touchswipe daemon" >&2; exit 2 ;;
+esac

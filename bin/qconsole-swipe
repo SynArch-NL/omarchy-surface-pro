@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Touchscreen swipes for Omarchy's Quake console (special:qconsole).
+#
+#   qconsole-swipe open    swipe down: drop the console in (no-op if open)
+#   qconsole-swipe close   swipe up: hide the console (no-op if closed)
+#
+# Unlike Super + `, this never toggles, so a swipe in the wrong state does
+# nothing instead of doing the opposite.
+set -u
+
+is_open() {
+  hyprctl monitors -j 2>/dev/null |
+    jq -e 'any(.[]; .specialWorkspace.name == "special:qconsole")' >/dev/null
+}
+
+toggle() {
+  hyprctl eval 'hl.dispatch(hl.dsp.workspace.toggle_special("qconsole"))' >/dev/null
+}
+
+case "${1:-}" in
+  open) is_open || toggle ;;
+  close) is_open && toggle ;;
+  *) echo "usage: qconsole-swipe open|close" >&2; exit 2 ;;
+esac
+exit 0

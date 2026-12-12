@@ -1,0 +1,20 @@
+--- a/Workspaces.qml
++++ b/Workspaces.qml
+@@ -256,6 +256,8 @@
+       model: root.workspaceIds()
+ 
+       WidgetButton {
++        // Bar text 2x (omarchy-surface-pro)
++        fontSize: Style.font.body * 2
+         required property int modelData
+ 
+         readonly property var workspace: root.workspaceById(modelData)
+@@ -274,7 +276,7 @@
+         opacity: occupied || shown ? 1 : 0.5
+         horizontalMargin: 6
+         verticalPadding: 6
+-        fixedWidth: root.vertical ? root.barSize : Style.space(20)
++        fixedWidth: root.vertical ? root.barSize : Style.space(36) // wider for 2x text (omarchy-surface-pro)
+         fixedHeight: root.barSize
+         onPressed: function() {
+           if (shown) root.cycleLayout()
