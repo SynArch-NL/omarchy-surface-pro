@@ -22,7 +22,7 @@ detected at install time.
 | `bar-buttons` | Bar buttons: dictate (only if [Superwhisper](https://superwhisper.com) is installed), Enter, on-screen keyboard, rotation lock. |
 | `bar-lock` | Clones the bar and turns off dragging: a touch swipe starting on the bar (like the console swipe) used to drag widgets off it, which removes them. The bar can't be moved to another edge either. |
 | `bar-size` | Bigger bar for touch: icons and the clock/workspace text at 2x. |
-| `lock-keyboard` | A touch keyboard drawn inside the lock screen (an external on-screen keyboard can't show there), and the screen is held in landscape while locked. |
+| `lock-keyboard` | A touch keyboard drawn inside the lock screen (an external on-screen keyboard can't show there). The display holds its orientation while locked and the lock screen turns itself to match the tablet, so it works in portrait too. |
 
 ### The scripts
 

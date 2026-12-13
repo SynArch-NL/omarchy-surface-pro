@@ -34,7 +34,7 @@ declare -A DESC=(
   [bar-buttons]="bar buttons: dictate (if Superwhisper), Enter, on-screen keyboard, rotation lock"
   [bar-lock]="lock the bar: no dragging widgets off it (touch swipes did that) or moving the bar"
   [bar-size]="bigger bar for touch: icons and clock/workspace text 2x"
-  [lock-keyboard]="touch keyboard on the lock screen, which holds the screen in landscape while locked"
+  [lock-keyboard]="touch keyboard on the lock screen, which turns with the tablet (portrait works)"
 )
 
 say()  { printf '\033[1m==> %s\033[0m\n' "$*"; }

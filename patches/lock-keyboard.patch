@@ -106,9 +106,87 @@
  
    readonly property bool locked: lockRequested || sessionLock.locked || sessionLock.secure
    readonly property bool sessionLocked: locked || strandedLock
-+  // Surface: hold the screen in normal landscape while locked; the lock
-+  // screen's touch keyboard breaks when rotated. autorotate resumes after.
++  // Surface: tell autorotate to hold the display while locked (see the
++  // lockRotation block below); it catches up after unlocking.
 +  onLockedChanged: Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/autorotate", "screenlock", locked ? "on" : "off"])
    function syncSessionLocked() {
      if (typeof publishSessionLocked === "function") publishSessionLocked(currentlyLocked() || strandedLock)
    }
+@@ -533,7 +536,10 @@
+ 
+       LockView {
+         id: lockView
+-        anchors.fill: parent
++        width: root.lockQuarterTurn ? parent.height : parent.width
++        height: root.lockQuarterTurn ? parent.width : parent.height
++        anchors.centerIn: parent
++        rotation: root.lockRotation
+         readonly property var wallpaperRequest: root.lockWallpaperRequest(lockSurface.screen, width, height)
+         backgroundPath: root.backgroundPath
+         videoPosterPath: root.videoPosterPath
+@@ -572,7 +578,10 @@
+     exclusionMode: ExclusionMode.Ignore
+ 
+     LockView {
+-      anchors.fill: parent
++      width: root.lockQuarterTurn ? parent.height : parent.width
++      height: root.lockQuarterTurn ? parent.width : parent.height
++      anchors.centerIn: parent
++      rotation: root.lockRotation
+       readonly property var wallpaperRequest: root.lockWallpaperRequest(previewWindow.screen, width, height)
+       backgroundPath: root.backgroundPath
+       videoPosterPath: root.videoPosterPath
+@@ -946,6 +955,53 @@
+     else armBlankTimer()
+   }
+ 
++  // Surface: the display is not turned while locked (that breaks the lock
++  // surface), so autorotate leaves it as it was when the lock came up
++  // (autorotate.frozen) and keeps writing what the sensor asks for
++  // (autorotate.desired). The lock view turns itself by the difference.
++  property int frozenTransform: 0
++  property int desiredTransform: 0
++  readonly property int lockTurns: ((desiredTransform - frozenTransform) % 4 + 4) % 4
++  readonly property bool lockQuarterTurn: lockTurns % 2 === 1
++  // Hyprland's transforms turn the picture counterclockwise; Item.rotation
++  // turns clockwise.
++  readonly property real lockRotation: -90 * lockTurns
++
++  function readTransform(text) {
++    var n = parseInt(String(text).trim(), 10)
++    return (isFinite(n) && n >= 0 && n <= 3) ? n : 0
++  }
++
++  FileView {
++    id: frozenFile
++    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/autorotate.frozen"
++    watchChanges: true
++    printErrors: false
++    onLoaded: root.frozenTransform = root.readTransform(text())
++    onLoadFailed: root.frozenTransform = 0
++    onFileChanged: reload()
++  }
++
++  FileView {
++    id: desiredFile
++    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/autorotate.desired"
++    watchChanges: true
++    printErrors: false
++    onLoaded: root.desiredTransform = root.readTransform(text())
++    onLoadFailed: root.desiredTransform = root.frozenTransform
++    onFileChanged: reload()
++  }
++
++  // A watch on a file that did not exist yet never fires, so poll while the
++  // lock (or its preview) is up.
++  Timer {
++    interval: 700
++    repeat: true
++    triggeredOnStart: true
++    running: root.locked || root.previewVisible
++    onTriggered: { frozenFile.reload(); desiredFile.reload() }
++  }
++
+   FileView {
+     path: "/etc/pam.d/omarchy-lock-password"
+     watchChanges: true

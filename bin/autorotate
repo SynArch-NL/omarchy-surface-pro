@@ -16,6 +16,16 @@ MONITOR=${OSK_MONITOR:-eDP-1}
 COVER_NAME="Microsoft Surface Type Cover Keyboard"
 LOCK="${XDG_RUNTIME_DIR:-/tmp}/autorotate.locked"
 SCREENLOCK="${XDG_RUNTIME_DIR:-/tmp}/autorotate.screenlock"
+# While the session is locked the display keeps the transform it had when the
+# lock came up (FROZEN): turning the output under a lock surface breaks it.
+# The lock screen reads DESIRED, the transform the sensor asks for, and turns
+# its own contents by the difference instead.
+DESIRED="${XDG_RUNTIME_DIR:-/tmp}/autorotate.desired"
+FROZEN="${XDG_RUNTIME_DIR:-/tmp}/autorotate.frozen"
+
+current_transform() {
+  hyprctl monitors -j 2>/dev/null | jq -r --arg n "$MONITOR" '.[] | select(.name == $n) | .transform' | head -1
+}
 
 cover_attached() { grep -qF "N: Name=\"$COVER_NAME\"" /proc/bus/input/devices; }
 
@@ -58,20 +68,27 @@ daemon() {
   exec 9>"${XDG_RUNTIME_DIR:-/tmp}/autorotate.pid.lock"
   flock -n 9 || exit 0
   local last=normal t
+  # monitor-sensor may hold back its first line until the next change; start
+  # from what the display shows now.
+  current_transform >"$DESIRED"
   monitor-sensor --accel 2>/dev/null | while read -r line; do
     case "$line" in
       *"orientation changed:"*) last=${line##*: } ;;
-      *"Has accelerometer (orientation: "*) last=${line##*orientation: }; last=${last%)} ;;
+      *"Has accelerometer (orientation: "*) last=${line##*orientation: }; last=${last%)}; last=${last%%,*} ;;
       *) continue ;;
     esac
+    if cover_attached; then
+      t=0
+    elif [ -f "$LOCK" ]; then
+      t=$(current_transform)
+    else
+      t=$(transform_for "$last")
+    fi
+    [ -n "$t" ] || continue
+    echo "$t" >"$DESIRED"
     [ -f "$LOCK" ] && continue
     [ -f "$SCREENLOCK" ] && continue
-    if cover_attached; then
-      apply 0
-      continue
-    fi
-    t=$(transform_for "$last")
-    [ -n "$t" ] && apply "$t"
+    apply "$t"
   done
 }
 
@@ -86,10 +103,13 @@ sync_now() {
 
 unlock() { rm -f "$LOCK"; [ -f "$SCREENLOCK" ] || sync_now; }
 
-# The lock screen (and its touch keyboard) only works in normal landscape.
+# Lock screen shown/gone: hold the display as it is (see FROZEN above).
 screenlock() {
   case "${1:-}" in
-    on) touch "$SCREENLOCK"; apply 0 ;;
+    on)
+      touch "$SCREENLOCK"
+      current_transform >"$FROZEN"
+      [ -s "$DESIRED" ] || cp "$FROZEN" "$DESIRED" ;;
     off) rm -f "$SCREENLOCK"; [ -f "$LOCK" ] || sync_now ;;
     *) echo "usage: autorotate screenlock on|off" >&2; exit 1 ;;
   esac
