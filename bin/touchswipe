@@ -10,7 +10,8 @@
 #
 # lisgd reads raw touchscreen coordinates, which stay in the panel's native
 # landscape frame when Hyprland rotates the display, so it is given the native
-# size and told the rotation with -o, and restarted whenever that changes.
+# size and told the rotation with -o, and restarted whenever that changes or
+# the touchscreen device is recreated.
 set -u
 
 MONITOR=${OSK_MONITOR:-eDP-1}
@@ -29,6 +30,14 @@ device() {
   local ev
   ev=$(awk '/^N: Name="IPTSD Virtual Touchscreen/{f=1} f && /^H: /{for(i=1;i<=NF;i++) if($i ~ /^event/) {print $i; exit}}' /proc/bus/input/devices)
   [ -n "$ev" ] && echo "/dev/input/$ev"
+}
+
+# Identifies the touchscreen device itself: iptsd recreates it (e.g. after
+# suspend), and a lisgd still reading the old one sees no touches at all.
+device_id() {
+  local d
+  d=$(readlink -f "$(device)" 2>/dev/null) || return
+  readlink -f "/sys/class/input/${d##*/}/device" 2>/dev/null
 }
 
 transform() {
@@ -50,13 +59,14 @@ run_lisgd() {
 daemon() {
   exec 9>"${XDG_RUNTIME_DIR:-/tmp}/touchswipe.pid.lock"
   flock -n 9 || exit 0
-  local cur t pid=""
+  local cur t dev curdev pid=""
   trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; exit 0' TERM INT
   while :; do
     t=$(transform); t=${t:-0}
-    if [ -z "$pid" ] || [ "$t" != "$cur" ] || ! kill -0 "$pid" 2>/dev/null; then
+    dev=$(device_id)
+    if [ -z "$pid" ] || [ "$t" != "$cur" ] || [ "$dev" != "$curdev" ] || ! kill -0 "$pid" 2>/dev/null; then
       [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
-      cur=$t
+      cur=$t curdev=$dev
       ( run_lisgd "$t" ) 9>&- &
       pid=$!
     fi

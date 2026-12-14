@@ -24,12 +24,13 @@ WVKBD_VERSION=0.21
 WVKBD_URL="https://git.sr.ht/~proycon/wvkbd/archive/v$WVKBD_VERSION.tar.gz"
 WVKBD_SHA512=891eeb14ba7c93a08e6dac8d534656d0ca67f150b3d9bd51da51186f8a4637c68d412a1091aba0449bac7da43afabcef00355dba0d6ddaaacc241b604be14bb1
 
-STEPS=(packages scripts wvkbd udev hypr bar-buttons bar-lock bar-size lock-keyboard)
+STEPS=(packages scripts wvkbd udev hibernate hypr bar-buttons bar-lock bar-size lock-keyboard)
 declare -A DESC=(
   [packages]="install the packages the scripts need (jq, socat, wtype, iio-sensor-proxy, lisgd, build tools)"
   [scripts]="copy osk, autorotate, touchswipe, qconsole-swipe, enter-key, dictate to ~/.local/bin"
   [wvkbd]="build the wvkbd on-screen keyboard with Esc Tab Ctrl Super Alt on the top row"
   [udev]="let your user read the touchscreen (only that device) for swipe gestures"
+  [hibernate]="power off fully after hibernating (the firmware's own power-off hangs on the Surface)"
   [hypr]="Hyprland: use only the iptsd touchscreen, bind touch/pen to the display, autostart the daemons"
   [bar-buttons]="bar buttons: dictate (if Superwhisper), Enter, on-screen keyboard, rotation lock"
   [bar-lock]="lock the bar: no dragging widgets off it (touch swipes did that) or moving the bar"
@@ -88,6 +89,12 @@ step_udev() {
     sudo udevadm control --reload
     sudo udevadm trigger --action=change --subsystem-match=input
   fi
+}
+
+step_hibernate() {
+  local dest=/etc/systemd/sleep.conf.d/hibernate-shutdown.conf
+  cmp -s "$REPO/systemd/hibernate-shutdown.conf" "$dest" ||
+    sudo install -D -m 0644 "$REPO/systemd/hibernate-shutdown.conf" "$dest"
 }
 
 step_hypr() {

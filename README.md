@@ -18,6 +18,7 @@ detected at install time.
 | `scripts` | Copies the helper scripts below to `~/.local/bin`. |
 | `wvkbd` | Builds [wvkbd](https://git.sr.ht/~proycon/wvkbd) 0.21 (checksum-verified) with a top row of **Esc, Tab, Ctrl, Super, Alt**, arrows, `' ; /`, used in both portrait and landscape. |
 | `udev` | A udev rule that lets the logged-in user read **only the touchscreen**, so `lisgd` works without joining the `input` group (which could read the keyboard too). |
+| `hibernate` | Sets `HibernateMode=shutdown`: after writing the hibernation image the Surface's firmware power-off hangs (screen stays on), so the kernel powers off itself. Resuming works the same. |
 | `hypr` | Disables the kernel's single-touch IPTS fallback (it doubles taps from `iptsd`), binds the iptsd touchscreen and pen to `eDP-1`, and autostarts the daemons. |
 | `bar-buttons` | Bar buttons: dictate (only if [Superwhisper](https://superwhisper.com) is installed), Enter, on-screen keyboard, rotation lock. |
 | `bar-lock` | Clones the bar and turns off dragging: a touch swipe starting on the bar (like the console swipe) used to drag widgets off it, which removes them. The bar can't be moved to another edge either. |
@@ -28,7 +29,7 @@ detected at install time.
 
 - **`osk`**: runs `wvkbd`, shows it when the Type Cover is detached and hides it when it's attached. It also brings the keyboard back on top when a shell overlay you type in opens (Super + Space menu, password dialog, search panels, emoji, clipboard), since those would otherwise cover it.
 - **`autorotate`**: follows the accelerometer (`monitor-sensor`) while the Type Cover is detached and turns the touchscreen and pen with the display. The bar button locks or unlocks rotation.
-- **`touchswipe`** + **`qconsole-swipe`**: swipe **down from the top edge** to open Omarchy's Quake console, swipe **up** to close it. Works in every orientation.
+- **`touchswipe`** + **`qconsole-swipe`**: swipe **down from the top edge** to open Omarchy's Quake console, swipe **up** to close it. Works in every orientation, and picks the touchscreen up again after suspend or hibernate (iptsd recreates it).
 - **`enter-key`**: an Enter button for the bar. It gives focus back to the window before pressing Enter.
 - **`dictate`**: a Superwhisper record button for the bar.
 
@@ -53,7 +54,7 @@ git clone https://github.com/SynArch-NL/omarchy-surface-pro.git && cd omarchy-su
 ```
 
 Run it as your own user from a terminal. It asks for your password where a step
-needs root (packages, the udev rule). You can run it again safely: it backs up
+needs root (packages, the udev rule, the hibernate setting). You can run it again safely: it backs up
 the files it edits (`*.bak.<timestamp>`) and skips what's already there.
 
 ## Optional: TPM disk unlock
@@ -89,7 +90,8 @@ sudo extras/tpm-unlock.sh /dev/nvme0n1p2 --reenroll   # after "TPM policy does n
 Remove the `>>> omarchy-surface-pro` blocks from `~/.config/hypr/input.lua`,
 `~/.config/hypr/autostart.lua` and `~/.config/omarchy/shell.toml`, the bar buttons
 from `shell.json`, and the udev rule
-`/etc/udev/rules.d/70-iptsd-touchscreen-uaccess.rules`. Then
+`/etc/udev/rules.d/70-iptsd-touchscreen-uaccess.rules` and
+`/etc/systemd/sleep.conf.d/hibernate-shutdown.conf`. Then
 `omarchy bar reset` and `omarchy plugin enable omarchy.lock` (and `omarchy.clock`,
 `omarchy.workspaces`) to go back to the built-in plugins.
 
