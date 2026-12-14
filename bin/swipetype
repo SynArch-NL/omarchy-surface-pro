@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Swipe typing for wvkbd.
+
+wvkbd -O prints the keys a finger passes over. Our wvkbd build also prints
+\\x02 at every key press, so a swipe arrives as  \\x02 <first> <keys...> \\n
+(the newline comes when the finger lifts) and a tap as  \\x02 <key>.
+
+wvkbd has already typed the first key of a swipe, so for a swipe this
+erases that one character and types the best matching word plus a space.
+
+    wvkbd-mobintl -O ... | swipetype          run (osk does this)
+    swipetype --guess qwertgfdsa              print the best guesses for a path
+    swipetype --test word ...                 simulate a swipe for each word
+"""
+import math
+import os
+import subprocess
+import sys
+import unicodedata
+
+DATA = os.path.expanduser("~/.local/share/swipetype")
+LISTS = [("nl_50k.txt", 1.0), ("en_50k.txt", 0.6)]  # file, weight
+EXTRA = os.path.join(DATA, "words.txt")  # own words, one per line: always known
+LENGTH_BONUS = 1.2  # per letter: longer words that fit the path win over short frequent ones
+SKIP_PENALTY = 0.15  # per path letter the word does not use
+CORNER_PENALTY = 2.0  # per sharp turn in the path the word has no letter at
+CORNER_ANGLE = 70  # degrees
+
+ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+OFFSETS = [0.0, 0.5, 1.5]
+POS = {c: (OFFSETS[r] + i, r) for r, row in enumerate(ROWS) for i, c in enumerate(row)}
+
+
+def plain(word):
+    """Lowercase a-z form of a word (é -> e), or None if it has other characters."""
+    s = unicodedata.normalize("NFKD", word.lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return s if s.isascii() and s.isalpha() else None
+
+
+def dedup(s):
+    out = []
+    for c in s:
+        if not out or out[-1] != c:
+            out.append(c)
+    return "".join(out)
+
+
+def load():
+    words = {}  # plain -> [score, typed form]
+    for name, weight in LISTS:
+        path = os.path.join(DATA, name)
+        try:
+            lines = open(path, encoding="utf-8").read().split("\n")
+        except OSError:
+            continue
+        total = 0
+        rows = []
+        for line in lines:
+            parts = line.split()
+            if len(parts) == 2 and parts[1].isdigit():
+                rows.append((parts[0], int(parts[1])))
+                total += int(parts[1])
+        for word, count in rows:
+            p = plain(word)
+            if not p or (len(p) == 1 and p not in "aiu"):
+                continue
+            freq = weight * count / total
+            cur = words.get(p)
+            if cur:
+                cur[0] += freq
+            else:
+                words[p] = [freq, word]
+    try:
+        for line in open(EXTRA, encoding="utf-8"):
+            w = line.strip()
+            p = plain(w) if w else None
+            if p:
+                words[p] = [max(words.get(p, [0])[0], 1e-4), w]
+    except OSError:
+        pass
+    index = {}
+    for p, (freq, word) in words.items():
+        d = dedup(p)
+        index.setdefault((d[0], d[-1]), []).append((d, len(p), math.log(freq), word))
+    return index
+
+
+def corners(path):
+    """Indexes in path where the finger turns sharply (a letter is meant there)."""
+    out = set()
+    pts = [POS[c] for c in path]
+    for i in range(1, len(pts) - 1):
+        a, b = pts[max(0, i - 2)], pts[min(len(pts) - 1, i + 2)]
+        v1 = (pts[i][0] - a[0], pts[i][1] - a[1])
+        v2 = (b[0] - pts[i][0], b[1] - pts[i][1])
+        n = math.hypot(*v1) * math.hypot(*v2)
+        if n and math.degrees(math.acos(max(-1, min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / n)))) > CORNER_ANGLE:
+            out.add(i)
+    return out
+
+
+def match(word, path, turns):
+    """(skipped letters, missed corners) if word fits path, else None.
+    Letters are matched as late as possible before a corner and as early as
+    possible otherwise, so a word gets the corner when it has that letter."""
+    i = 0
+    used = set()
+    for k, c in enumerate(word):
+        j = path.find(c, i)
+        if j < 0:
+            return None
+        # Prefer the occurrence at a corner, if one comes before the next letter is needed.
+        later = j
+        while True:
+            nxt = path.find(c, later + 1)
+            if nxt < 0 or (k + 1 < len(word) and path.find(word[k + 1], nxt + 1) < 0):
+                break
+            if nxt in turns and later not in turns:
+                j = nxt
+            later = nxt
+        used.add(j)
+        i = j + 1
+    return len(path) - len(word), len(turns - used)
+
+
+def guess(index, path, n=5):
+    path = dedup("".join(c for c in path.lower() if c in POS))
+    if len(path) < 2:
+        return []
+    turns = corners(path)
+    found = []
+    for d, length, logf, word in index.get((path[0], path[-1]), []):
+        m = match(d, path, turns)
+        if m is None:
+            continue
+        skips, missed = m
+        found.append((logf + LENGTH_BONUS * length - SKIP_PENALTY * skips - CORNER_PENALTY * missed, word))
+    found.sort(reverse=True)
+    return [w for _, w in found[:n]]
+
+
+def simulate(word):
+    """Keys a finger passes over going straight from letter to letter."""
+    pts = [POS[c] for c in dedup(plain(word) or "") if c in POS]
+    keys = []
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        steps = max(2, int(math.hypot(x2 - x1, y2 - y1) * 4))
+        for s in range(steps + 1):
+            x = x1 + (x2 - x1) * s / steps
+            y = round(y1 + (y2 - y1) * s / steps)
+            i = round(x - OFFSETS[y])
+            if 0 <= i < len(ROWS[y]):
+                c = ROWS[y][i]
+                if not keys or keys[-1] != c:
+                    keys.append(c)
+    return "".join(keys) or (plain(word) or "")[:1]
+
+
+def type_word(word, first):
+    if first.isupper():
+        word = word[:1].upper() + word[1:]
+    subprocess.run(["wtype", "-k", "BackSpace"], check=False)
+    subprocess.run(["wtype", "--", word + " "], check=False)
+
+
+def run(index):
+    seg = ""
+    stdin = sys.stdin.buffer
+    buf = b""
+    while True:
+        b = stdin.read(1)
+        if not b:
+            return
+        buf += b
+        try:
+            ch = buf.decode("utf-8")
+        except UnicodeDecodeError:
+            if len(buf) < 4:
+                continue
+            buf = b""
+            continue
+        buf = b""
+        if ch == "\x02":
+            seg = ""
+        elif ch == "\n":
+            letters = "".join(c for c in seg if c.isalpha())
+            if len(seg) >= 2 and seg[:1].isalpha():
+                # Never die here: wvkbd writes into this pipe and would be
+                # killed by SIGPIPE, taking the keyboard with it.
+                try:
+                    words = guess(index, letters, 1)
+                    if words:
+                        type_word(words[0], seg[0])
+                except Exception as e:  # noqa: BLE001
+                    print("swipetype:", e, file=sys.stderr)
+            seg = ""
+        else:
+            seg += ch
+
+
+def main():
+    args = sys.argv[1:]
+    index = load()
+    if args[:1] == ["--guess"]:
+        for p in args[1:]:
+            print(p, "->", " ".join(guess(index, p)))
+    elif args[:1] == ["--test"]:
+        ok = 0
+        for w in args[1:]:
+            path = simulate(w)
+            g = guess(index, path)
+            hit = bool(g) and plain(g[0]) == plain(w)
+            ok += hit
+            print(f"{'ok ' if hit else 'MIS'} {w:14} {path:28} -> {' '.join(g)}")
+        print(f"{ok}/{len(args) - 1}")
+    else:
+        run(index)
+
+
+if __name__ == "__main__":
+    main()

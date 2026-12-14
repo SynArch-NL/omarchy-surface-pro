@@ -16,7 +16,8 @@ detected at install time.
 |------|--------------|
 | `packages` | Installs `jq`, `socat`, `wtype`, `iio-sensor-proxy`, build tools, and `lisgd` from the AUR. |
 | `scripts` | Copies the helper scripts below to `~/.local/bin`. |
-| `wvkbd` | Builds [wvkbd](https://git.sr.ht/~proycon/wvkbd) 0.21 (checksum-verified) with a top row of **Esc, Tab, Ctrl, Super, Alt**, arrows, `' ; /`, used in both portrait and landscape. |
+| `wvkbd` | Builds [wvkbd](https://git.sr.ht/~proycon/wvkbd) 0.21 (checksum-verified) with a top row of **Esc, Tab, Ctrl, Super, Alt**, arrows, `' ; /`, used in both portrait and landscape, and swipe typing turned on. |
+| `swipe-words` | Downloads the Dutch and English word lists (50,000 words each) that swipe typing guesses from. |
 | `udev` | A udev rule that lets the logged-in user read **only the touchscreen**, so `lisgd` works without joining the `input` group (which could read the keyboard too). |
 | `hibernate` | Sets `HibernateMode=shutdown`: after writing the hibernation image the Surface's firmware power-off hangs (screen stays on), so the kernel powers off itself. Resuming works the same. |
 | `hypr` | Disables the kernel's single-touch IPTS fallback (it doubles taps from `iptsd`), binds the iptsd touchscreen and pen to `eDP-1`, and autostarts the daemons. |
@@ -28,6 +29,7 @@ detected at install time.
 ### The scripts
 
 - **`osk`**: runs `wvkbd`, shows it when the Type Cover is detached and hides it when it's attached. It also brings the keyboard back on top when a shell overlay you type in opens (Super + Space menu, password dialog, search panels, emoji, clipboard), since those would otherwise cover it.
+- **`swipetype`**: swipe typing on the on-screen keyboard, in Dutch and English. Slide one finger over the letters and lift: the best matching word is typed with a space (capitalised if Shift was on). Taps work as before. It guesses from word frequency lists plus the path's sharp turns; words that differ only in a double letter (*wet*/*weet*) are the hard cases, and there is no suggestion bar yet. Add your own words, one per line, to `~/.local/share/swipetype/words.txt`; turn it off with `touch ~/.config/swipetype.off` and restarting `osk`. `swipetype --test hallo keyboard` simulates swipes to try the guessing.
 - **`autorotate`**: follows the accelerometer (`monitor-sensor`) while the Type Cover is detached and turns the touchscreen and pen with the display. The bar button locks or unlocks rotation.
 - **`touchswipe`** + **`qconsole-swipe`**: swipe **down from the top edge** to open Omarchy's Quake console, swipe **up** to close it. Works in every orientation, and picks the touchscreen up again after suspend or hibernate (iptsd recreates it).
 - **`enter-key`**: an Enter button for the bar. It gives focus back to the window before pressing Enter.
@@ -98,7 +100,8 @@ from `shell.json`, and the udev rule
 ## Credits
 
 - [Omarchy](https://github.com/omacom/omarchy): the patches in `patches/` change its shell plugins.
-- [wvkbd](https://git.sr.ht/~proycon/wvkbd) (GPL-3.0): the on-screen keyboard; `patches/wvkbd-fullwide-toprow.patch` changes its layout.
+- [wvkbd](https://git.sr.ht/~proycon/wvkbd) (GPL-3.0): the on-screen keyboard; `patches/wvkbd-fullwide-toprow.patch` changes its layout and `patches/wvkbd-swipe-marker.patch` marks key presses in its `-O` output so swipes can be told from taps.
+- [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (word lists CC-BY-SA-4.0): the Dutch and English word frequencies `swipetype` uses, downloaded at install time and not included here.
 - [lisgd](https://git.sr.ht/~mil/lisgd) (MIT): touchscreen gestures.
 - [linux-surface](https://github.com/linux-surface/linux-surface): kernel and `iptsd`.
 

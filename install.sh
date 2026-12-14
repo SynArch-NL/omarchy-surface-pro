@@ -22,13 +22,15 @@ MARK="omarchy-surface-pro"
 
 WVKBD_VERSION=0.21
 WVKBD_URL="https://git.sr.ht/~proycon/wvkbd/archive/v$WVKBD_VERSION.tar.gz"
+FREQ_URL="https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018"
 WVKBD_SHA512=891eeb14ba7c93a08e6dac8d534656d0ca67f150b3d9bd51da51186f8a4637c68d412a1091aba0449bac7da43afabcef00355dba0d6ddaaacc241b604be14bb1
 
-STEPS=(packages scripts wvkbd udev hibernate hypr bar-buttons bar-lock bar-size lock-keyboard)
+STEPS=(packages scripts wvkbd swipe-words udev hibernate hypr bar-buttons bar-lock bar-size lock-keyboard)
 declare -A DESC=(
-  [packages]="install the packages the scripts need (jq, socat, wtype, iio-sensor-proxy, lisgd, build tools)"
-  [scripts]="copy osk, autorotate, touchswipe, qconsole-swipe, enter-key, dictate to ~/.local/bin"
-  [wvkbd]="build the wvkbd on-screen keyboard with Esc Tab Ctrl Super Alt on the top row"
+  [packages]="install the packages the scripts need (python, jq, socat, wtype, iio-sensor-proxy, lisgd, build tools)"
+  [scripts]="copy osk, swipetype, autorotate, touchswipe, qconsole-swipe, enter-key, dictate to ~/.local/bin"
+  [wvkbd]="build the wvkbd on-screen keyboard with Esc Tab Ctrl Super Alt on the top row and swipe typing"
+  [swipe-words]="download Dutch and English word lists for swipe typing (FrequencyWords)"
   [udev]="let your user read the touchscreen (only that device) for swipe gestures"
   [hibernate]="power off fully after hibernating (the firmware's own power-off hangs on the Surface)"
   [hypr]="Hyprland: use only the iptsd touchscreen, bind touch/pen to the display, autostart the daemons"
@@ -49,7 +51,7 @@ backup() { [ -e "$1" ] && cp -a "$1" "$1.bak.$(date +%s)" || true; }
 # --- steps -----------------------------------------------------------------
 
 step_packages() {
-  omarchy pkg add jq socat wtype iio-sensor-proxy wayland pango cairo fontconfig libxkbcommon base-devel
+  omarchy pkg add python jq socat wtype iio-sensor-proxy wayland pango cairo fontconfig libxkbcommon base-devel
   omarchy pkg aur add lisgd
   if ! pacman -Q iptsd >/dev/null 2>&1; then
     warn "iptsd is not installed: the touchscreen needs the linux-surface kernel and iptsd (see README)."
@@ -75,11 +77,25 @@ step_wvkbd() {
   if ! grep -q '"Sup", "Sup", 1.0, Mod, Super' <(sed -n '/keys_full_wide\[\] = {/,/EndRow/p' "$dir/layout.mobintl.h"); then
     patch -d "$dir" -p1 <"$REPO/patches/wvkbd-fullwide-toprow.patch"
   fi
+  if ! grep -q 'omarchy-surface-pro: mark every press' "$dir/keyboard.c"; then
+    patch -d "$dir" -p1 <"$REPO/patches/wvkbd-swipe-marker.patch"
+  fi
   # The man page needs scdoc; the keyboard itself does not.
   make -C "$dir" -s wvkbd-mobintl
   install -m 0755 "$dir/wvkbd-mobintl" "$BIN/wvkbd-mobintl.new"
   mv "$BIN/wvkbd-mobintl.new" "$BIN/wvkbd-mobintl"
   pkill -x wvkbd-mobintl 2>/dev/null || true
+}
+
+step_swipe_words() {
+  local dir="$HOME/.local/share/swipetype" l
+  mkdir -p "$dir"
+  for l in nl en; do
+    [ -s "$dir/${l}_50k.txt" ] && continue
+    curl -fsSL "$FREQ_URL/$l/${l}_50k.txt" -o "$dir/${l}_50k.txt.new" &&
+      mv "$dir/${l}_50k.txt.new" "$dir/${l}_50k.txt" ||
+      warn "could not download the $l word list; swipe typing skips it"
+  done
 }
 
 step_udev() {

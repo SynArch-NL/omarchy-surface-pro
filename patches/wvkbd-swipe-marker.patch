@@ -1,0 +1,15 @@
+--- a/keyboard.c
++++ b/keyboard.c
+@@ -417,6 +417,12 @@
+ void
+ kbd_press_key(struct kbd *kb, struct key *k, uint32_t time)
+ {
++    // omarchy-surface-pro: mark every press, so a reader of -O output can
++    // tell a swipe (\x02 keys... \n) from taps and Enter.
++    if (kb->print_intersect) {
++        putchar('\x02');
++        fflush(stdout);
++    }
+     if ((kb->compose == 1) && (k->type != Compose) && (k->type != Mod)) {
+         if ((k->type == NextLayer) || (k->type == BackLayer) ||
+             ((k->type == Code) && (k->code == KEY_SPACE))) {

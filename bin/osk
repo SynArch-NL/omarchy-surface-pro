@@ -16,7 +16,14 @@ running() { pgrep -x "$BIN" >/dev/null; }
 start_kbd() {
   running && return
   # Heights are in logical pixels (screen is 1368x912 logical at scale 2).
-  "$HOME/.local/bin/$BIN" --hidden -H 360 -L 340 -l fullwide,special,emoji --landscape-layers fullwide,special,emoji >/dev/null 2>&1 &
+  local opts=(--hidden -H 360 -L 340 -l fullwide,special,emoji --landscape-layers fullwide,special,emoji)
+  if [ -x "$HOME/.local/bin/swipetype" ] && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/swipetype.off" ]; then
+    # Swipe typing: -O prints the keys a finger passes over, swipetype turns
+    # that into a word.
+    "$HOME/.local/bin/$BIN" -O "${opts[@]}" 2>/dev/null | "$HOME/.local/bin/swipetype" >/dev/null 2>&1 &
+  else
+    "$HOME/.local/bin/$BIN" "${opts[@]}" >/dev/null 2>&1 &
+  fi
   disown
   for _ in $(seq 20); do running && break; sleep 0.1; done
   echo hidden >"$STATE"
